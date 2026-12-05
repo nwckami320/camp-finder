@@ -44,8 +44,9 @@
   <div class="row">
     <div class="seg" id="radiusSeg">
       <button data-r="10">10km</button>
+      <button data-r="20" class="on">20km</button>
       <button data-r="30">30km</button>
-      <button data-r="50" class="on">50km</button>
+      <button data-r="50">50km</button>
       <button data-r="100">100km</button>
     </div>
   </div>
@@ -65,7 +66,7 @@
 <footer>camp-finder ver. <span id="ver"></span></footer>
 
 <script>
-const CAMP_PAGE_VERSION = '2026-12-05-2';
+const CAMP_PAGE_VERSION = '2026-12-05-3';
 document.getElementById('ver').textContent = CAMP_PAGE_VERSION;
 
 const OVERPASS_ENDPOINTS = [
@@ -73,7 +74,7 @@ const OVERPASS_ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 ];
 let userPos = null;
-let radiusKm = 50;
+let radiusKm = 20;
 let filterCat = 'all';
 let results = [];
 
@@ -166,7 +167,8 @@ async function search(){
         lat: elat, lon: elon,
         dist: haversineKm(lat, lon, elat, elon),
         website: tags.website || tags['contact:website'] || null,
-        fee: tags.fee || null
+        fee: tags.fee || null,
+        charge: tags.charge || null
       });
     }
     results.sort((a, b) => a.dist - b.dist);
@@ -189,9 +191,11 @@ function render(){
   listEl.innerHTML = shown.map(x => {
     const gmap = 'https://www.google.com/maps/search/?api=1&query=' + x.lat + ',' + x.lon;
     const gdir = 'https://www.google.com/maps/dir/?api=1&destination=' + x.lat + ',' + x.lon;
+    const priceSearch = 'https://www.google.co.jp/search?q=' + encodeURIComponent(x.name + ' 料金 評価');
     const meta = [];
-    if (x.fee === 'no') meta.push('無料');
-    if (x.fee === 'yes') meta.push('有料');
+    if (x.charge) meta.push(x.charge);
+    else if (x.fee === 'no') meta.push('無料');
+    else if (x.fee === 'yes') meta.push('有料');
     return '<div class="item">'
       + '<div class="top"><span class="badge ' + x.cat + '">' + CAT_LABEL[x.cat] + '</span>'
       + '<span class="name">' + esc(x.name) + '</span>'
@@ -199,6 +203,7 @@ function render(){
       + (meta.length ? '<div class="meta">' + esc(meta.join('・')) + '</div>' : '')
       + '<div class="links"><a href="' + gmap + '" target="_blank" rel="noopener">地図で見る</a>'
       + '<a href="' + gdir + '" target="_blank" rel="noopener">経路を調べる</a>'
+      + (x.name !== '（名称なし）' ? '<a href="' + priceSearch + '" target="_blank" rel="noopener">料金・評価</a>' : '')
       + (x.website ? '<a href="' + esc(x.website) + '" target="_blank" rel="noopener">公式サイト</a>' : '')
       + '</div></div>';
   }).join('');
