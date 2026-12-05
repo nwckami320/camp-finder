@@ -65,12 +65,12 @@
 <footer>camp-finder ver. <span id="ver"></span></footer>
 
 <script>
-const CAMP_PAGE_VERSION = '2026-12-05-1';
+const CAMP_PAGE_VERSION = '2026-12-05-2';
 document.getElementById('ver').textContent = CAMP_PAGE_VERSION;
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter'
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 ];
 let userPos = null;
 let radiusKm = 50;
@@ -100,12 +100,22 @@ const CAT_LABEL = { camp:'キャンプ場', rv:'車中泊・RV', rest:'道の駅
 async function overpass(query){
   const body = 'data=' + encodeURIComponent(query);
   let lastErr = null;
-  for (const ep of OVERPASS_ENDPOINTS){
-    try {
-      const res = await fetch(ep, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.json();
-    } catch(e){ lastErr = e; }
+  for (let round = 0; round < 2; round++){
+    for (const ep of OVERPASS_ENDPOINTS){
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 25000);
+        let res;
+        try {
+          res = await fetch(ep, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body, signal: ctl.signal });
+        } finally { clearTimeout(timer); }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || !Array.isArray(data.elements)) throw new Error('bad response');
+        return data;
+      } catch(e){ lastErr = e; }
+    }
+    if (round === 0) await new Promise(r => setTimeout(r, 2000));
   }
   throw lastErr || new Error('overpass failed');
 }
@@ -162,7 +172,7 @@ async function search(){
     results.sort((a, b) => a.dist - b.dist);
     render();
   } catch(e){
-    statusEl.textContent = '検索に失敗しました。通信状態を確認してもう一度お試しください。';
+    statusEl.textContent = '検索に失敗しました。データサーバーが混み合っているようです。少し時間をおいて、もう一度お試しください。';
   } finally {
     btn.disabled = false;
   }
