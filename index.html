@@ -66,7 +66,7 @@
 <footer>camp-finder ver. <span id="ver"></span></footer>
 
 <script>
-const CAMP_PAGE_VERSION = '2026-12-05-3';
+const CAMP_PAGE_VERSION = '2026-12-05-4';
 document.getElementById('ver').textContent = CAMP_PAGE_VERSION;
 
 const OVERPASS_ENDPOINTS = [
@@ -133,7 +133,7 @@ async function search(){
         );
       });
     } catch(e){
-      statusEl.textContent = '位置情報を取得できませんでした。ブラウザの位置情報許可を確認してください。';
+      statusEl.textContent = '位置情報を取得できませんでした。アプリ内ブラウザでは許可ダイアログが出ないことがあります。Safariでこのページを開き直してから、もう一度ボタンを押してください（Safariの設定で位置情報が「許可」になっているかも確認を）。';
       return;
     }
   }
