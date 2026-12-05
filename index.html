@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>近くのキャンプ場・車中泊スポット</title>
+<style>
+  :root{
+    --bg:#0f1f16; --card:#1a2f22; --card2:#23402e; --text:#eef5f0; --sub:#a9c4b2;
+    --accent:#7bc47f; --camp:#7bc47f; --rv:#6db3d8; --rest:#e0b45c; --line:#33523d;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text);}
+  header{position:sticky; top:0; z-index:10; background:var(--bg); padding:14px 14px 10px; border-bottom:1px solid var(--line);}
+  h1{font-size:1.15rem; margin:0 0 10px; font-weight:700;}
+  .row{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+  button{font:inherit; cursor:pointer;}
+  .main-btn{background:var(--accent); color:#0c1a10; border:none; border-radius:10px; padding:12px 16px; font-weight:700; font-size:1rem; width:100%;}
+  .main-btn:disabled{opacity:.55;}
+  .seg{display:flex; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden;}
+  .seg button{background:transparent; color:var(--sub); border:none; padding:9px 12px; font-size:.92rem;}
+  .seg button.on{background:var(--card2); color:var(--text); font-weight:700;}
+  .label{font-size:.82rem; color:var(--sub); margin:10px 0 6px;}
+  #status{font-size:.9rem; color:var(--sub); padding:10px 14px 0; min-height:1.2em;}
+  main{padding:6px 14px 30px;}
+  .item{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px;}
+  .item .top{display:flex; align-items:baseline; gap:8px;}
+  .badge{flex:none; font-size:.72rem; font-weight:700; border-radius:6px; padding:2px 7px; color:#0c1a10;}
+  .badge.camp{background:var(--camp);} .badge.rv{background:var(--rv);} .badge.rest{background:var(--rest);}
+  .name{font-size:1.05rem; font-weight:700; line-height:1.35;}
+  .dist{margin-left:auto; flex:none; font-size:1rem; font-weight:700; color:var(--accent);}
+  .meta{font-size:.82rem; color:var(--sub); margin-top:4px; line-height:1.5;}
+  .links{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
+  .links a{flex:1; text-align:center; text-decoration:none; background:var(--card2); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 6px; font-size:.92rem; font-weight:600;}
+  .note{font-size:.78rem; color:var(--sub); line-height:1.6; padding:14px 14px 0;}
+  footer{font-size:.72rem; color:var(--sub); text-align:center; padding:0 0 22px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏕️ 近くのキャンプ場・車中泊スポット</h1>
+  <button class="main-btn" id="searchBtn">現在地から探す</button>
+  <div class="label">範囲</div>
+  <div class="row">
+    <div class="seg" id="radiusSeg">
+      <button data-r="10">10km</button>
+      <button data-r="30">30km</button>
+      <button data-r="50" class="on">50km</button>
+      <button data-r="100">100km</button>
+    </div>
+  </div>
+  <div class="label">種類</div>
+  <div class="row">
+    <div class="seg" id="filterSeg">
+      <button data-f="all" class="on">全部</button>
+      <button data-f="camp">キャンプ場</button>
+      <button data-f="rv">車中泊・RV</button>
+      <button data-f="rest">道の駅</button>
+    </div>
+  </div>
+</header>
+<div id="status">ボタンを押すと、現在地から近い順に表示します。</div>
+<main id="list"></main>
+<div class="note">※ 距離は現在地からの直線距離です。道の駅は本来は休憩施設なので、車中泊の可否は各施設のルールを確認してください。データ: OpenStreetMap（登録漏れの施設は表示されません）</div>
+<footer>camp-finder ver. <span id="ver"></span></footer>
+
+<script>
+const CAMP_PAGE_VERSION = '2026-12-05-1';
+document.getElementById('ver').textContent = CAMP_PAGE_VERSION;
+
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+];
+let userPos = null;
+let radiusKm = 50;
+let filterCat = 'all';
+let results = [];
+
+const statusEl = document.getElementById('status');
+const listEl = document.getElementById('list');
+const btn = document.getElementById('searchBtn');
+
+function haversineKm(lat1, lon1, lat2, lon2){
+  const R = 6371, toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function categoryOf(tags){
+  if (tags.tourism === 'camp_site') return 'camp';
+  if (tags.tourism === 'caravan_site') return 'rv';
+  if (tags.highway === 'rest_area' && (tags.name || '').includes('道の駅')) return 'rest';
+  return null;
+}
+const CAT_LABEL = { camp:'キャンプ場', rv:'車中泊・RV', rest:'道の駅' };
+
+async function overpass(query){
+  const body = 'data=' + encodeURIComponent(query);
+  let lastErr = null;
+  for (const ep of OVERPASS_ENDPOINTS){
+    try {
+      const res = await fetch(ep, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('overpass failed');
+}
+
+async function search(){
+  if (!userPos){
+    statusEl.textContent = '位置情報を取得しています…';
+    try {
+      userPos = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          p => resolve({ lat:p.coords.latitude, lon:p.coords.longitude }),
+          err => reject(err),
+          { enableHighAccuracy:true, timeout:15000, maximumAge:60000 }
+        );
+      });
+    } catch(e){
+      statusEl.textContent = '位置情報を取得できませんでした。ブラウザの位置情報許可を確認してください。';
+      return;
+    }
+  }
+  btn.disabled = true;
+  statusEl.textContent = '検索中…（' + radiusKm + 'km以内）';
+  listEl.innerHTML = '';
+  const { lat, lon } = userPos;
+  const r = radiusKm * 1000;
+  const query = '[out:json][timeout:30];('
+    + 'nwr["tourism"="camp_site"](around:' + r + ',' + lat + ',' + lon + ');'
+    + 'nwr["tourism"="caravan_site"](around:' + r + ',' + lat + ',' + lon + ');'
+    + 'nwr["highway"="rest_area"](around:' + r + ',' + lat + ',' + lon + ');'
+    + ');out center tags;';
+  try {
+    const data = await overpass(query);
+    const seen = new Set();
+    results = [];
+    for (const el of (data.elements || [])){
+      const tags = el.tags || {};
+      const cat = categoryOf(tags);
+      if (!cat) continue;
+      const elat = el.lat != null ? el.lat : (el.center && el.center.lat);
+      const elon = el.lon != null ? el.lon : (el.center && el.center.lon);
+      if (elat == null || elon == null) continue;
+      const key = cat + '|' + (tags.name || '') + '|' + elat.toFixed(4) + '|' + elon.toFixed(4);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({
+        cat,
+        name: tags.name || tags['name:ja'] || '（名称なし）',
+        lat: elat, lon: elon,
+        dist: haversineKm(lat, lon, elat, elon),
+        website: tags.website || tags['contact:website'] || null,
+        fee: tags.fee || null
+      });
+    }
+    results.sort((a, b) => a.dist - b.dist);
+    render();
+  } catch(e){
+    statusEl.textContent = '検索に失敗しました。通信状態を確認してもう一度お試しください。';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function render(){
+  const shown = results.filter(x => filterCat === 'all' || x.cat === filterCat).slice(0, 40);
+  if (!results.length){
+    statusEl.textContent = radiusKm + 'km以内に見つかりませんでした。範囲を広げてみてください。';
+    listEl.innerHTML = '';
+    return;
+  }
+  statusEl.textContent = results.length + '件見つかりました（近い順・表示 ' + shown.length + '件）';
+  listEl.innerHTML = shown.map(x => {
+    const gmap = 'https://www.google.com/maps/search/?api=1&query=' + x.lat + ',' + x.lon;
+    const gdir = 'https://www.google.com/maps/dir/?api=1&destination=' + x.lat + ',' + x.lon;
+    const meta = [];
+    if (x.fee === 'no') meta.push('無料');
+    if (x.fee === 'yes') meta.push('有料');
+    return '<div class="item">'
+      + '<div class="top"><span class="badge ' + x.cat + '">' + CAT_LABEL[x.cat] + '</span>'
+      + '<span class="name">' + esc(x.name) + '</span>'
+      + '<span class="dist">' + x.dist.toFixed(1) + 'km</span></div>'
+      + (meta.length ? '<div class="meta">' + esc(meta.join('・')) + '</div>' : '')
+      + '<div class="links"><a href="' + gmap + '" target="_blank" rel="noopener">地図で見る</a>'
+      + '<a href="' + gdir + '" target="_blank" rel="noopener">経路を調べる</a>'
+      + (x.website ? '<a href="' + esc(x.website) + '" target="_blank" rel="noopener">公式サイト</a>' : '')
+      + '</div></div>';
+  }).join('');
+}
+
+document.getElementById('radiusSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#radiusSeg button').forEach(x => x.classList.toggle('on', x === b));
+  radiusKm = parseInt(b.dataset.r, 10);
+  if (userPos) search();
+});
+document.getElementById('filterSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#filterSeg button').forEach(x => x.classList.toggle('on', x === b));
+  filterCat = b.dataset.f;
+  if (results.length) render();
+});
+btn.addEventListener('click', () => { userPos = null; search(); });
+</script>
+</body>
+</html>
