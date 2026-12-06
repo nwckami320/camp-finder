@@ -55,6 +55,7 @@
     <div class="seg" id="filterSeg">
       <button data-f="all" class="on">全部</button>
       <button data-f="camp">キャンプ場</button>
+      <button data-f="free">無料テント泊</button>
       <button data-f="rv">車中泊・RV</button>
       <button data-f="rest">道の駅</button>
     </div>
@@ -62,11 +63,11 @@
 </header>
 <div id="status">ボタンを押すと、現在地から近い順に表示します。</div>
 <main id="list"></main>
-<div class="note">※ 距離は現在地からの直線距離です。道の駅は本来は休憩施設なので、車中泊の可否は各施設のルールを確認してください。データ: OpenStreetMap（登録漏れの施設は表示されません）</div>
+<div class="note">※ 距離は現在地からの直線距離です。道の駅は本来は休憩施設なので、車中泊の可否は各施設のルールを確認してください。データ: OpenStreetMap（登録漏れの施設は表示されません）<br>※ 「無料テント泊」はOpenStreetMapに無料と登録されているキャンプ場だけを表示します。料金情報が未登録の施設（無料の公営キャンプ場など）は含まれないので、「キャンプ場」の各施設の「料金・評価」もあわせて確認してください。</div>
 <footer>camp-finder ver. <span id="ver"></span></footer>
 
 <script>
-const CAMP_PAGE_VERSION = '2026-12-05-4';
+const CAMP_PAGE_VERSION = '2026-12-06-1';
 document.getElementById('ver').textContent = CAMP_PAGE_VERSION;
 
 const OVERPASS_ENDPOINTS = [
@@ -180,14 +181,29 @@ async function search(){
   }
 }
 
+function isFree(x){
+  return x.fee === 'no' || /無料|(^|[^0-9,])0円|free/i.test(x.charge || '');
+}
+
 function render(){
-  const shown = results.filter(x => filterCat === 'all' || x.cat === filterCat).slice(0, 40);
+  const shown = results.filter(x => {
+    if (filterCat === 'all') return true;
+    if (filterCat === 'free') return x.cat === 'camp' && isFree(x);
+    return x.cat === filterCat;
+  }).slice(0, 40);
   if (!results.length){
     statusEl.textContent = radiusKm + 'km以内に見つかりませんでした。範囲を広げてみてください。';
     listEl.innerHTML = '';
     return;
   }
-  statusEl.textContent = results.length + '件見つかりました（近い順・表示 ' + shown.length + '件）';
+  if (filterCat === 'free' && !shown.length){
+    statusEl.textContent = 'この範囲では、無料と登録されているキャンプ場が見つかりませんでした。料金情報が未登録の施設は「キャンプ場」に表示されるので、そちらの「料金・評価」リンクでも確認してみてください。';
+    listEl.innerHTML = '';
+    return;
+  }
+  statusEl.textContent = filterCat === 'free'
+    ? '無料でテント泊できる場所 ' + shown.length + '件（近い順）'
+    : results.length + '件見つかりました（近い順・表示 ' + shown.length + '件）';
   listEl.innerHTML = shown.map(x => {
     const gmap = 'https://www.google.com/maps/search/?api=1&query=' + x.lat + ',' + x.lon;
     const gdir = 'https://www.google.com/maps/dir/?api=1&destination=' + x.lat + ',' + x.lon;
